@@ -1175,6 +1175,9 @@ class LayoutWindow: ObservableObject {
     }
     
     func handleMouseMoved(event: NSEvent) {
+        // A dragged handle must stay alive until its mouse-up completes.
+        if isSnapResizing { return }
+
         guard appSettings.showSnapResizersOnHover,
               appSettings.snapResize,
               !isFitting, !isEditing,
@@ -1183,9 +1186,6 @@ class LayoutWindow: ObservableObject {
             dismissHoverSnapResizers()
             return
         }
-
-        // A dragged handle must stay alive until its mouse-up completes.
-        if isSnapResizing { return }
 
         debugLog("LayoutWindow.handleMouseMoved(): currentLayout: \(userLayouts.currentLayout.name)")
         
