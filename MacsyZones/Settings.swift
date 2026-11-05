@@ -49,7 +49,7 @@ class AppSettings: UserData, ObservableObject {
     private static let defaultSnapResizeThreshold: CGFloat = 33.0
     private static let defaultQuickSnapShortcut: String = "Control+Shift+S"
     private static let defaultSnapWithRightClick: Bool = true
-    private static let defaultShowSnapResizersOnHover: Bool = true
+    private static let defaultShowSnapResizersOnHover: Bool = false
     private static let defaultCycleWindowsForwardShortcut: String = "Command+]"
     private static let defaultCycleWindowsBackwardShortcut: String = "Command+["
     private static let defaultSnapHighlightStrategy: SnapHighlightStrategy = .centerProximity
