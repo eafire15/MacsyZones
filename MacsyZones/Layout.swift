@@ -1018,9 +1018,7 @@ class LayoutWindow: ObservableObject {
 
         window.orderOut(nil)
 
-        mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { [weak self] event in
-            self?.handleMouseMoved(event: event)
-        }
+        updateHoverMouseMonitor()
     }
 
     // An editor bar observes the layout and its hosting view retains that
@@ -1067,11 +1065,44 @@ class LayoutWindow: ObservableObject {
         editorBarWindow.close()
         self.editorBarWindow = nil
     }
-    
+
     deinit {
         if let monitor = mouseMonitor {
             NSEvent.removeMonitor(monitor)
         }
+        dismissHoverSnapResizers()
+    }
+
+    /// The monitor belongs only to the opt-in hover feature. Warm layouts do
+    /// not need to process every global mouse move when that feature is off.
+    func updateHoverMouseMonitor() {
+        guard appSettings.snapResize && appSettings.showSnapResizersOnHover else {
+            stopHoverMouseMonitor()
+            return
+        }
+
+        guard mouseMonitor == nil else { return }
+        mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { [weak self] event in
+            self?.handleMouseMoved(event: event)
+        }
+    }
+
+    private func stopHoverMouseMonitor() {
+        if let monitor = mouseMonitor {
+            NSEvent.removeMonitor(monitor)
+            mouseMonitor = nil
+        }
+        dismissHoverSnapResizers()
+    }
+
+    /// Close retired handles so their hosting views and pending resize work
+    /// cannot linger after the pointer leaves or the preference is switched off.
+    func dismissHoverSnapResizers() {
+        for resizer in activeSnapResizers.values {
+            resizer.retire()
+        }
+        activeSnapResizers.removeAll()
+        sectionResizers.removeAll { $0.isMouseOverResizer }
     }
     
     func hasAnyAdjacentZones() -> Bool {
@@ -1233,11 +1264,17 @@ class LayoutWindow: ObservableObject {
     }
     
     func handleMouseMoved(event: NSEvent) {
+        // A dragged handle must stay alive until its mouse-up completes.
+        if isSnapResizing { return }
+
         guard appSettings.showSnapResizersOnHover,
               appSettings.snapResize,
               !isFitting, !isEditing,
               userLayouts.currentLayout.materializedLayoutWindow === self
-        else { return }
+        else {
+            dismissHoverSnapResizers()
+            return
+        }
 
         debugLog("LayoutWindow.handleMouseMoved(): currentLayout: \(userLayouts.currentLayout.name)")
         
@@ -1279,10 +1316,8 @@ class LayoutWindow: ObservableObject {
             }
         }
         
-        for (key, snapResizer) in activeSnapResizers {
-            if !newActiveKeys.contains(key) {
-                snapResizer.orderOut(nil)
-            }
+        for (key, snapResizer) in activeSnapResizers where !newActiveKeys.contains(key) {
+            snapResizer.retire()
         }
         
         activeSnapResizers = activeSnapResizers.filter { newActiveKeys.contains($0.key) }
@@ -1784,10 +1819,7 @@ class LayoutWindow: ObservableObject {
     func closeAllWindows() {
         // Terminal disposal when the user deletes a layout. Hidden windows
         // deliberately stay cached during ordinary switching for speed.
-        if let monitor = mouseMonitor {
-            NSEvent.removeMonitor(monitor)
-            mouseMonitor = nil
-        }
+        stopHoverMouseMonitor()
 
         for resizer in sectionResizers {
             resizer.resizeTask?.cancel()
@@ -1857,6 +1889,18 @@ class SnapResizer: NSWindow {
 
     var mouseUpTask: DispatchWorkItem?
     var mouseUpTaskParam: MouseUpTaskParam?
+
+    func retire() {
+        resizeTask?.cancel()
+        resizeTask = nil
+        mouseUpTask?.cancel()
+        mouseUpTask = nil
+        mouseUpTaskParam = nil
+        orderOut(nil)
+        relatedSections.removeAll()
+        contentView = nil
+        close()
+    }
     
     init(width: CGFloat, height: CGFloat, relatedSections: [RelatedSection], mode: SnapResizerMode, isMouseOverResizer: Bool = false) {
         super.init(contentRect: NSRect(x: 0, y: 0, width: width, height: height),

@@ -563,7 +563,12 @@ struct Main: View {
                         
                         Toggle("Snap resize", isOn: $settings.snapResize)
                             .toggleStyle(.checkbox)
-                            .onChange(of: settings.snapResize) { appSettings.save() }
+                            .onChange(of: settings.snapResize) { _ in
+                                appSettings.save()
+                                for layout in userLayouts.layouts.values {
+                                    layout.materializedLayoutWindow?.updateHoverMouseMonitor()
+                                }
+                            }
                         
                         if settings.snapResize {
                             Text("Threshold: \(Int(settings.snapResizeThreshold))px")
@@ -578,7 +583,12 @@ struct Main: View {
                             
                             Toggle("Show snap resizers on hover", isOn: $settings.showSnapResizersOnHover)
                                 .toggleStyle(.checkbox)
-                                .onChange(of: settings.showSnapResizersOnHover) { appSettings.save() }
+                                .onChange(of: settings.showSnapResizersOnHover) { _ in
+                                    appSettings.save()
+                                    for layout in userLayouts.layouts.values {
+                                        layout.materializedLayoutWindow?.updateHoverMouseMonitor()
+                                    }
+                                }
                             
                             Divider().padding(.vertical, 2)
                         }
