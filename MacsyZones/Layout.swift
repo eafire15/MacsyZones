@@ -974,15 +974,46 @@ class LayoutWindow: ObservableObject {
         window.orderOut(nil)
         editorBarWindow.orderOut(nil)
         
-        mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { [weak self] event in
-            self?.handleMouseMoved(event: event)
-        }
+        updateHoverMouseMonitor()
     }
-    
+
     deinit {
         if let monitor = mouseMonitor {
             NSEvent.removeMonitor(monitor)
         }
+        dismissHoverSnapResizers()
+    }
+
+    /// The monitor belongs only to the opt-in hover feature. Warm layouts do
+    /// not need to process every global mouse move when that feature is off.
+    func updateHoverMouseMonitor() {
+        guard appSettings.snapResize && appSettings.showSnapResizersOnHover else {
+            stopHoverMouseMonitor()
+            return
+        }
+
+        guard mouseMonitor == nil else { return }
+        mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { [weak self] event in
+            self?.handleMouseMoved(event: event)
+        }
+    }
+
+    private func stopHoverMouseMonitor() {
+        if let monitor = mouseMonitor {
+            NSEvent.removeMonitor(monitor)
+            mouseMonitor = nil
+        }
+        dismissHoverSnapResizers()
+    }
+
+    /// Close retired handles so their hosting views and pending resize work
+    /// cannot linger after the pointer leaves or the preference is switched off.
+    func dismissHoverSnapResizers() {
+        for resizer in activeSnapResizers.values {
+            resizer.retire()
+        }
+        activeSnapResizers.removeAll()
+        sectionResizers.removeAll { $0.isMouseOverResizer }
     }
     
     func hasAnyAdjacentZones() -> Bool {
@@ -1148,7 +1179,13 @@ class LayoutWindow: ObservableObject {
               appSettings.snapResize,
               !isFitting, !isEditing,
               userLayouts.currentLayout.materializedLayoutWindow === self
-        else { return }
+        else {
+            dismissHoverSnapResizers()
+            return
+        }
+
+        // A dragged handle must stay alive until its mouse-up completes.
+        if isSnapResizing { return }
 
         debugLog("LayoutWindow.handleMouseMoved(): currentLayout: \(userLayouts.currentLayout.name)")
         
@@ -1190,10 +1227,8 @@ class LayoutWindow: ObservableObject {
             }
         }
         
-        for (key, snapResizer) in activeSnapResizers {
-            if !newActiveKeys.contains(key) {
-                snapResizer.orderOut(nil)
-            }
+        for (key, snapResizer) in activeSnapResizers where !newActiveKeys.contains(key) {
+            snapResizer.retire()
         }
         
         activeSnapResizers = activeSnapResizers.filter { newActiveKeys.contains($0.key) }
@@ -1710,6 +1745,7 @@ class LayoutWindow: ObservableObject {
     }
     
     func closeAllWindows() {
+        stopHoverMouseMonitor()
         for sectionWindow in sectionWindows {
             sectionWindow.window.close()
             sectionWindow.editorWindow.close()
@@ -1762,6 +1798,16 @@ class SnapResizer: NSWindow {
 
     var mouseUpTask: DispatchWorkItem?
     var mouseUpTaskParam: MouseUpTaskParam?
+
+    func retire() {
+        resizeTask?.cancel()
+        resizeTask = nil
+        mouseUpTask?.cancel()
+        mouseUpTask = nil
+        mouseUpTaskParam = nil
+        orderOut(nil)
+        close()
+    }
     
     init(width: CGFloat, height: CGFloat, relatedSections: [RelatedSection], mode: SnapResizerMode, isMouseOverResizer: Bool = false) {
         super.init(contentRect: NSRect(x: 0, y: 0, width: width, height: height),
